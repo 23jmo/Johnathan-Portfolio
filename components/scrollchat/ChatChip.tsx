@@ -7,31 +7,24 @@ import { useScrollChat } from "./ScrollChatProvider";
 
 const SIZE = 30;
 
-/**
- * Arrival thresholds on `fly`, synchronized with PageWarp's circle dissolve
- * (which runs over f∈[0.62, 0.9]): the tile springs in as the circle fades so
- * the handoff reads as a crossfade. 0.1 of hysteresis between in/out prevents
- * flip-flopping when the fly spring overshoots.
- */
-const ARRIVE_AT = 0.6;
-const DEPART_AT = 0.5;
+/** Arrival overlaps the transition orb's final crossfade. */
+const ARRIVE_AT = 0.8;
+const DEPART_AT = 0.7;
 
 /**
- * The page-context chip — the warped page's final resting form, integrated as
+ * The page-context chip — the glass orb's final resting form, integrated as
  * the leading tile INSIDE the chat input (not a floating disc). It reads as a
  * tiny glossy app tile (page-coloured, diagonal sheen + faux home indicator).
  *
- * The warp flies the page-circle down to THIS slot — PageWarp measures the
- * outer `[data-chat-chip]` box (which never scales, so the measurement is
- * stable) — and dissolves the circle onto it while the inner tile springs in
- * underneath: a morph from page → in-input token. A soft glow brightens as the
- * visitor types (glowPulse).
+ * PageWarp measures the stable outer `[data-chat-chip]` box and dissolves the
+ * orb onto it while the inner tile springs in underneath. A soft glow brightens
+ * as the visitor types (`glowPulse`).
  *
- * Arrival is driven off the `fly` MotionValue (NOT React phase) so it lands in
- * lockstep with the dissolving circle and can't stall the fly spring.
+ * Arrival is driven off the shared `progress` timeline rather than React phase,
+ * so it stays in lockstep with the orb handoff.
  */
 export default function ChatChip() {
-  const { fly, glowPulse } = useScrollChat();
+  const { progress, glowPulse } = useScrollChat();
   const controls = useAnimationControls();
   const arrivedRef = useRef(false);
   const glow = useTransform(glowPulse, [0, 1], [0.25, 0.8]);
@@ -39,11 +32,11 @@ export default function ChatChip() {
   useEffect(() => {
     // If the chat is already open when this chip mounts, play the arrival right
     // away — no `change` event would fire.
-    if (fly.get() >= ARRIVE_AT) {
+    if (progress.get() >= ARRIVE_AT) {
       arrivedRef.current = true;
       controls.start("in");
     }
-    const unsub = fly.on("change", (v) => {
+    const unsub = progress.on("change", (v) => {
       if (v >= ARRIVE_AT && !arrivedRef.current) {
         arrivedRef.current = true;
         controls.start("in");
@@ -53,7 +46,7 @@ export default function ChatChip() {
       }
     });
     return unsub;
-  }, [fly, controls]);
+  }, [progress, controls]);
 
   return (
     // Outer box is the stable warp target — never transformed, so its rect is a
@@ -75,7 +68,11 @@ export default function ChatChip() {
         variants={{
           // 0.6 floor keeps the tile near the dissolving circle's size — a
           // smaller floor reads as a separate object popping in from nothing.
-          out: { scale: 0.6, opacity: 0 },
+          out: {
+            scale: 0.6,
+            opacity: 0,
+            transition: { duration: 0.15, ease: "easeIn" },
+          },
           in: {
             scale: 1,
             opacity: 1,

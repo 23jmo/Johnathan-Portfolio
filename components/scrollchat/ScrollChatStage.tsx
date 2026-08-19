@@ -16,7 +16,7 @@ function AskButton() {
       type="button"
       data-warp-ignore
       onClick={() => open()}
-      className="fixed bottom-5 right-5 z-[9990] flex items-center gap-2 rounded-full border border-border bg-background/70 px-4 py-2 text-sm font-medium text-foreground shadow-lg backdrop-blur-md transition-all hover:border-transparent hover:shadow-[0_0_26px_-4px_rgba(99,130,255,0.65)]"
+      className="fixed bottom-5 right-5 z-[9990] flex items-center gap-2 rounded-full border border-border bg-background/70 px-4 py-2 text-sm font-medium text-foreground shadow-lg backdrop-blur-md transition-[border-color,box-shadow,scale] hover:border-transparent hover:shadow-[0_0_26px_-4px_rgba(99,130,255,0.65)] active:scale-[0.96]"
     >
       <span className="scrollchat-spark h-2 w-2 rounded-full" />
       Ask my AI
@@ -25,11 +25,8 @@ function AskButton() {
 }
 
 /**
- * Root of the scroll-to-AI-chat experience. Unlike a modal overlay, this WRAPS
- * the page content (`PageWarp`) so the live page can warp into a circle as the
- * visitor pulls past the bottom, revealing the stationary `ChatFooter` that
- * lives behind it. `ScreenGlow` frames the viewport in AI mode. Mounted once in
- * app/layout.tsx around {children}.
+ * Root of the scroll-to-AI-chat experience. PageWarp coordinates a lightweight
+ * page fade + glass-orb handoff while revealing the stationary ChatFooter.
  */
 export default function ScrollChatStage({ children }: { children: ReactNode }) {
   return (

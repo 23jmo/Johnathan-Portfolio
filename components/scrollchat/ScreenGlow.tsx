@@ -8,12 +8,12 @@ import {
 import { useScrollChat } from "./ScrollChatProvider";
 
 /**
- * The "Apple Intelligence" frame: a soft, hue-cycling glow that hugs all four
+ * The "Apple Intelligence" frame: a soft color glow that hugs all four
  * edges (and especially the corners) of the VIEWPORT while AI mode is engaged.
  *
  *  - PRESENCE: fades in over the back half of the pull (`progress`) and is full
  *    once committed — it only appears once you swipe past the threshold.
- *  - ALIVE: the base layer slowly rotates its hue + breathes (CSS).
+ *  - ALIVE: the base layer gently breathes (CSS).
  *  - REACTIVE: a brighter copy flashes on top, its opacity driven by `glowPulse`
  *    — which spikes on every keystroke (harder on space) and springs back — so
  *    the frame visibly pulses as you type.
@@ -24,8 +24,8 @@ import { useScrollChat } from "./ScrollChatProvider";
 export default function ScreenGlow() {
   const { progress, glowPulse, phase, reducedMotion } = useScrollChat();
 
-  // Overall presence: fades in over the back half of the pull, full in chat.
-  const reveal = useTransform(progress, [0.4, 1], [0, 1]);
+  // Stay understated during the page handoff, then frame the settled chat.
+  const reveal = useTransform(progress, [0.58, 0.94], [0, 1]);
   // "Armed" accent: the bright layer steps up once the pull crosses the commit
   // threshold, then releases toward progress=1 so it never permanently washes
   // out the typing flash once in chat.
@@ -37,7 +37,7 @@ export default function ScreenGlow() {
     ([g, a]: number[]) => Math.min(1, a + Math.min(1, g))
   );
   // A touch of pulse-driven scale so the frame "breathes outward" as you type.
-  const pulseScale = useTransform(glowPulse, [0, 1.3], [1, 1.05]);
+  const pulseScale = useTransform(glowPulse, [0, 1.3], [1, 1.025]);
 
   if (reducedMotion) {
     // Quiet, static frame only while engaged — no rotation/breathing/pulsing.
@@ -55,7 +55,7 @@ export default function ScreenGlow() {
       style={{ opacity: reveal }}
       className="pointer-events-none fixed inset-0 z-[9998]"
     >
-      {/* -inset-2 so the outer blur doesn't clip at the viewport edge. */}
+      {/* Slight overscan keeps the inset light flush with every viewport edge. */}
       <motion.div style={{ scale: pulseScale }} className="absolute -inset-2">
         <div className="scrollchat-screenglow absolute inset-0" />
         <motion.div

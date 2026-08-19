@@ -10,8 +10,8 @@ import NameGate from "./NameGate";
 
 /**
  * The AI chat — a STATIONARY full-screen layer that lives *behind* the page. It
- * doesn't slide in; it's simply revealed (an opacity dissolve bound to
- * `progress`) as the page above warps into a circle and flies off as the chip.
+ * doesn't slide in; it is revealed by an opacity dissolve while the page above
+ * recedes and the glass orb carries context into the input.
  *
  * Deliberately Gemini-minimal: a clean dark field, a centered greeting when
  * empty, the conversation, and a single input pinned at the bottom. No seam, no
@@ -37,10 +37,8 @@ export default function ChatFooter() {
   const panelRef = useRef<HTMLDivElement>(null);
   const open = phase === "chat";
 
-  // The chat lives BEHIND the (now-opaque) page and is occluded by it except at
-  // the feathered bottom edge. Its opacity ramps gradually with the pull so the
-  // bottom peek starts VERY FAINT and reaches full only as you near the commit
-  // point — the page lifting/feathering away is what reveals it, softly.
+  // The chat lives behind the page. Its opacity follows the pull and reaches
+  // full strength at commit while the page layer recedes above it.
   const dissolve = useTransform(progress, [0, COMMIT_RATIO], [0, 1]);
 
   // Fully retire the panel at rest: `visibility: hidden` removes it from
@@ -58,7 +56,7 @@ export default function ChatFooter() {
   // and its last ~6px settle on the commit spring, so the chat doesn't just
   // statically exist behind the dissolve. Deliberately NOT applied to the input
   // container — PageWarp measures the chip slot once at progress≈0, so a
-  // translated input would make the flying circle land below the real slot.
+  // translated input would move the orb's measured landing slot.
   const greetingRise = useTransform(progress, [0, 1], [14, 0]);
 
   // Focus the panel + restore focus on close, only while it's the live dialog.
@@ -127,9 +125,7 @@ export default function ChatFooter() {
               pointerEvents: open ? "auto" : "none",
             }
       }
-      // `inset-0`: a full-screen stationary backdrop (NOT a rising footer). It's
-      // outside any filtered/transformed ancestor in PageWarp's wrapper, so
-      // fixed positioning resolves to the viewport.
+      // Full-screen stationary backdrop, outside the transformed page layer.
       className="scrollchat-panel fixed inset-0 z-[9994] flex flex-col text-white outline-none"
     >
       {/* Minimal close affordance (Escape also works). */}

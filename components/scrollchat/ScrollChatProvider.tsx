@@ -18,12 +18,8 @@ import {
 } from "framer-motion";
 import type { ChatMessage, Citation, PageContext } from "@/types";
 import {
-  CLOSE_FLY_SPRING,
-  CLOSE_OVERLAP_TRIGGER,
   CLOSE_PROGRESS_SPRING,
   COMMIT_VELOCITY_MAX,
-  FLY_OVERLAP_TRIGGER,
-  FLY_SPRING,
   PROGRESS_SPRING,
   REVERSING_WATCHDOG_MS,
   pageContextFromPath,
@@ -34,14 +30,8 @@ import { getStoredName, storeName } from "@/lib/scrollchat/identity";
 
 interface ScrollChatContextValue {
   phase: ScrollChatPhase;
-  /** 0..1 gesture/warp progress; single source of truth, drives the warp. */
+  /** 0..1 gesture + transition timeline; the only value driving the handoff. */
   progress: MotionValue<number>;
-  /**
-   * 0..1 "fly" progress, animated AFTER `progress` reaches 1 on commit. It sends
-   * the completed page-circle down + shrinking into the chip slot — the second
-   * beat of the commit ("teleport to a full circle, then fly into the chat").
-   */
-  fly: MotionValue<number>;
   /**
    * Transient 0..~1 energy that spikes on every keystroke (harder on space) and
    * springs back to 0. The screen-framing glow reads it to "pulse" while typing,
@@ -88,7 +78,6 @@ export default function ScrollChatProvider({
   const pathname = usePathname();
   const reducedMotion = useReducedMotion() ?? false;
   const progress = useMotionValue(0);
-  const fly = useMotionValue(0);
   const glowPulse = useMotionValue(0);
 
   const [phase, setPhase] = useState<ScrollChatPhase>("idle");
@@ -99,9 +88,8 @@ export default function ScrollChatProvider({
   const [userName, setUserNameState] = useState<string | null>(null);
   const [needsName, setNeedsName] = useState(false);
 
-  /** Handles to running springs so a re-trigger can hand off / cancel cleanly. */
-  const warpRef = useRef<ReturnType<typeof animate> | null>(null);
-  const flyRef = useRef<ReturnType<typeof animate> | null>(null);
+  /** Handle to the interruptible transition spring. */
+  const transitionRef = useRef<ReturnType<typeof animate> | null>(null);
   const glowDecayRef = useRef<ReturnType<typeof animate> | null>(null);
 
   // Load the stored name once on mount.
@@ -132,117 +120,56 @@ export default function ScrollChatProvider({
   );
 
   /**
-   * Commit → two OVERLAPPED spring beats:
-   *   1. `progress` → 1: finish warping the page into a COMPLETE circle.
-   *   2. `fly` → 1: send that circle flying down + shrinking into the chip slot,
-   *      launched the moment progress crosses FLY_OVERLAP_TRIGGER — NOT at
-   *      numerical rest — so the circle never visibly stalls between beats.
-   * Phase flips to "chat" only once the circle has landed as the chip.
+   * Commit on one continuous timeline. Page fade, orb formation, orb flight,
+   * chat reveal, and chip arrival overlap as `progress` moves to 1, avoiding
+   * the old spring-to-spring handoff pause.
    */
   const open = useCallback(
     (context?: PageContext) => {
-      warpRef.current?.stop();
-      flyRef.current?.stop();
+      transitionRef.current?.stop();
       setPageContext(context ?? pageContextFromPath(pathname ?? "/"));
       playCommit();
 
       if (reducedMotion) {
         progress.set(1);
-        fly.set(1);
         setPhase("chat");
         return;
       }
       setPhase("warping");
       pulse(1); // visual commit flash to pair with the audio cue
 
-      let flyStarted = false;
-      const startFly = () => {
-        if (flyStarted) return;
-        flyStarted = true;
-        flyRef.current = animate(fly, 1, {
-          ...FLY_SPRING,
-          onComplete: () => setPhase("chat"),
-        });
-      };
-
       // Carry the gesture's momentum into the commit spring so a fast flick
-      // doesn't freeze-then-restart. Clamped: wheel deltas can spike velocity
-      // to 10–20 units/s; negatives (easing back at release) carry nothing.
+      // keeps moving without a release-frame hesitation.
       const launchVelocity = Math.min(
         Math.max(progress.getVelocity(), 0),
         COMMIT_VELOCITY_MAX
       );
 
-      // Immediate-commit path (full pull → ratio already ≥ trigger): the spring
-      // below animates ~1→1 and may never fire onUpdate, so check up front.
-      if (progress.get() >= FLY_OVERLAP_TRIGGER) startFly();
-
-      warpRef.current = animate(progress, 1, {
+      transitionRef.current = animate(progress, 1, {
         ...PROGRESS_SPRING,
         velocity: launchVelocity,
-        // onUpdate dies with warpRef.current.stop(), so cancellation is free —
-        // no subscription to clean up in close()/the next open()/unmount.
-        onUpdate: (latest) => {
-          if (latest >= FLY_OVERLAP_TRIGGER) startFly();
-        },
-        onComplete: startFly, // fallback; no-op if the overlap already fired
+        onComplete: () => setPhase("chat"),
       });
     },
-    [pathname, progress, fly, reducedMotion, pulse]
+    [pathname, progress, reducedMotion, pulse]
   );
 
-  /**
-   * Reverse the commit, also overlapped: fly the chip back toward center, and
-   * once `fly` falls to CLOSE_OVERLAP_TRIGGER start unwarping the page too.
-   * Phase flips to "idle" only when BOTH springs have completed — premature
-   * idle would re-arm the gesture and unlock body scroll mid-frame.
-   */
+  /** Reverse the same timeline so the transition remains interruptible. */
   const close = useCallback(() => {
-    warpRef.current?.stop();
-    flyRef.current?.stop();
+    transitionRef.current?.stop();
     playReverse();
 
     if (reducedMotion) {
-      fly.set(0);
       progress.set(0);
       setPhase("idle");
       return;
     }
     setPhase("reversing");
-
-    let unwindStarted = false;
-    let flyDone = false;
-    let progressDone = false;
-    const maybeIdle = () => {
-      if (flyDone && progressDone) setPhase("idle");
-    };
-    const startUnwind = () => {
-      if (unwindStarted) return;
-      unwindStarted = true;
-      warpRef.current = animate(progress, 0, {
-        ...CLOSE_PROGRESS_SPRING,
-        onComplete: () => {
-          progressDone = true;
-          maybeIdle();
-        },
-      });
-    };
-
-    // Closing mid-"warping" (fly still near 0) → unwind progress immediately.
-    if (fly.get() <= CLOSE_OVERLAP_TRIGGER) startUnwind();
-
-    flyRef.current = animate(fly, 0, {
-      ...CLOSE_FLY_SPRING,
-      onUpdate: (latest) => {
-        if (latest <= CLOSE_OVERLAP_TRIGGER) startUnwind();
-      },
-      onComplete: () => {
-        flyDone = true;
-        startUnwind(); // fallback; no-op if the overlap already fired
-        maybeIdle();
-      },
+    transitionRef.current = animate(progress, 0, {
+      ...CLOSE_PROGRESS_SPRING,
+      onComplete: () => setPhase("idle"),
     });
-  }, [progress, fly, reducedMotion]);
+  }, [progress, reducedMotion]);
 
   const setUserName = useCallback((name: string) => {
     const trimmed = name.trim();
@@ -421,15 +348,14 @@ export default function ScrollChatProvider({
     const w = window as Window & { __scrollchat?: Record<string, unknown> };
     w.__scrollchat = {
       ...(w.__scrollchat ?? {}),
-      state: { phase, reducedMotion, progress: progress.get(), fly: fly.get() },
+      state: { phase, reducedMotion, progress: progress.get() },
       progress,
-      fly,
       glowPulse,
       open,
       close,
       pulse,
     };
-  }, [phase, reducedMotion, progress, fly, glowPulse, open, close, pulse]);
+  }, [phase, reducedMotion, progress, glowPulse, open, close, pulse]);
 
   // Lock body scroll whenever the chat is engaged (any non-idle phase).
   useEffect(() => {
@@ -440,43 +366,29 @@ export default function ScrollChatProvider({
     };
   }, [phase]);
 
-  // Exit backstop. "idle" normally arrives via close()'s two spring
-  // onCompletes, but a spring interrupted mid-flight (HMR remount cleanup, a
-  // stray value.stop(), a competing animation on the same value) would strand
-  // the phase at "reversing" forever: body locked, gesture dead, warp styles
-  // cooked on the page. Two independent recoveries:
-  //   1. Promote to idle the moment both values are actually at rest —
-  //      value-driven, so it works no matter which callback got dropped.
-  //   2. A hard watchdog: reversing may never outlive REVERSING_WATCHDOG_MS
-  //      (normal exit is ~350–550ms); past it, force both values to 0 and
-  //      exit. The forced set() also fires the change events PageWarp needs
-  //      to clear its inline styles.
+  // Exit backstop: promote to idle when the single timeline reaches rest, or
+  // force completion if an interrupted spring drops its callback.
   useEffect(() => {
     if (phase !== "reversing") return;
     const settle = () => {
-      if (progress.get() <= 0.001 && fly.get() <= 0.001) setPhase("idle");
+      if (progress.get() <= 0.001) setPhase("idle");
     };
     settle();
     const unsubProgress = progress.on("change", settle);
-    const unsubFly = fly.on("change", settle);
     const watchdog = window.setTimeout(() => {
-      warpRef.current?.stop();
-      flyRef.current?.stop();
+      transitionRef.current?.stop();
       progress.set(0);
-      fly.set(0);
       setPhase("idle");
     }, REVERSING_WATCHDOG_MS);
     return () => {
       unsubProgress();
-      unsubFly();
       window.clearTimeout(watchdog);
     };
-  }, [phase, progress, fly]);
+  }, [phase, progress]);
 
   useEffect(
     () => () => {
-      warpRef.current?.stop();
-      flyRef.current?.stop();
+      transitionRef.current?.stop();
       glowDecayRef.current?.stop();
     },
     []
@@ -487,7 +399,6 @@ export default function ScrollChatProvider({
       value={{
         phase,
         progress,
-        fly,
         glowPulse,
         pageContext,
         reducedMotion,

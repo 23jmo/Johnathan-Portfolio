@@ -145,9 +145,8 @@ body.scrollchat-locked {
 }
 
 /* ── Scroll-to-AI-chat ─────────────────────────────────────────────────────
-   The chat is a stationary backdrop that lives behind the page; the page warps
-   into a circle and flies off as the chip. The "Apple Intelligence" colour now
-   frames the whole VIEWPORT (`.scrollchat-screenglow`), not the panel itself. */
+   The chat is a stationary backdrop behind the page. A small composited glass
+   orb carries the handoff into the input without filtering the live viewport. */
 
 /* Clean, calm near-black chat surface (Gemini-minimal). A single, very subtle
    top vignette gives it a touch of depth without competing with the glow. */
@@ -160,36 +159,29 @@ body.scrollchat-locked {
   );
 }
 
-/* The viewport-framing glow: a hue-cycling conic gradient masked to a soft
-   border ring (transparent center → opaque edges), blurred into a glow. The
-   radial mask is farthest-at-corners, so corners light up most. */
-@property --sc-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
+/* Layered corner light creates a colorful frame without a viewport-sized blur
+   filter. Only opacity and a small scale pulse animate at runtime. */
 .scrollchat-screenglow {
-  background: conic-gradient(
-    from var(--sc-angle),
-    #ff2d55, #ff9500, #ffcc00, #34c759, #32ade6, #007aff, #af52de, #ff2d55
-  );
-  /* Wide colored band hugging the edges (transparent center → opaque edge), so
-     the rainbow reads as a vivid frame rather than a thin muddy ring. */
-  -webkit-mask: radial-gradient(125% 125% at 50% 50%, transparent 38%, #000 74%);
-  mask: radial-gradient(125% 125% at 50% 50%, transparent 38%, #000 74%);
-  filter: blur(26px) saturate(1.8) brightness(1.25);
-  /* Slowly rotate the hue around the frame + gently breathe the intensity. */
-  animation: scrollchat-glow-rotate 7s linear infinite,
-    scrollchat-aurora-breathe 4.5s ease-in-out infinite;
+  background:
+    radial-gradient(42% 34% at 0% 0%, rgba(255, 45, 85, 0.52), transparent 72%),
+    radial-gradient(42% 34% at 100% 0%, rgba(255, 149, 0, 0.44), transparent 72%),
+    radial-gradient(42% 34% at 100% 100%, rgba(50, 173, 230, 0.5), transparent 72%),
+    radial-gradient(42% 34% at 0% 100%, rgba(175, 82, 222, 0.5), transparent 72%);
+  box-shadow:
+    inset 0 0 30px 4px rgba(85, 126, 255, 0.16),
+    inset 0 0 10px 1px rgba(255, 255, 255, 0.12);
+  animation: scrollchat-aurora-breathe 4.5s ease-in-out infinite;
 }
 
-/* The brighter "flash" copy stacked on top — opacity is driven by keystroke
-   energy from JS, so it must NOT animate its own opacity here. Crisper (less
-   blur) + brighter so each keystroke visibly punches through. */
+/* Brighter copy for the armed/typing pulse. No filter: the layer stays cheap. */
 .scrollchat-screenglow--bright {
-  filter: blur(15px) saturate(2) brightness(1.8);
-  animation: scrollchat-glow-rotate 7s linear infinite;
+  background:
+    radial-gradient(38% 30% at 0% 0%, rgba(255, 45, 85, 0.78), transparent 70%),
+    radial-gradient(38% 30% at 100% 0%, rgba(255, 204, 0, 0.65), transparent 70%),
+    radial-gradient(38% 30% at 100% 100%, rgba(0, 122, 255, 0.78), transparent 70%),
+    radial-gradient(38% 30% at 0% 100%, rgba(175, 82, 222, 0.78), transparent 70%);
+  box-shadow: inset 0 0 20px 3px rgba(255, 255, 255, 0.18);
+  animation: none;
 }
 
 /* Reduced-motion: a quiet, still frame at a fixed intensity. */
@@ -198,13 +190,52 @@ body.scrollchat-locked {
   opacity: 0.6;
 }
 
-@keyframes scrollchat-glow-rotate {
-  to { --sc-angle: 360deg; }
-}
-
 @keyframes scrollchat-aurora-breathe {
   0%, 100% { opacity: 0.78; }
   50% { opacity: 1; }
+}
+
+/* The transition orb is intentionally small (152px): localized backdrop blur
+   is cheap enough to suggest glass without re-rasterizing the live page. */
+.scrollchat-orb {
+  contain: strict;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 9999px;
+  background:
+    radial-gradient(55% 48% at 31% 22%, rgba(255, 255, 255, 0.5), transparent 68%),
+    radial-gradient(80% 85% at 50% 58%, rgba(116, 126, 158, 0.28), rgba(31, 35, 52, 0.58));
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+    inset 0 -12px 24px -14px rgba(18, 22, 40, 0.9),
+    0 18px 46px -18px rgba(0, 0, 0, 0.62);
+}
+
+.scrollchat-orb__rim {
+  background: conic-gradient(
+    from 210deg,
+    rgba(255, 45, 85, 0.62),
+    rgba(255, 204, 0, 0.52),
+    rgba(52, 199, 89, 0.42),
+    rgba(50, 173, 230, 0.62),
+    rgba(175, 82, 222, 0.62),
+    rgba(255, 45, 85, 0.62)
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 5px));
+}
+
+.scrollchat-orb__glint {
+  background: radial-gradient(28% 18% at 30% 18%, rgba(255, 255, 255, 0.92), transparent 76%);
+}
+
+.scrollchat-orb__page {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(12, 15, 26, 0.44));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 8px 18px -10px rgba(0, 0, 0, 0.75);
 }
 
 /* The "Ask my AI" entry-pill spark: a spinning conic rainbow dot with a glow. */

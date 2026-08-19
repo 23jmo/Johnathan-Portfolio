@@ -72,7 +72,7 @@ export default function ChatInput({
           onClick={submit}
           disabled={disabled || value.trim().length === 0}
           aria-label="Send message"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black transition-all hover:bg-white/90 disabled:bg-white/15 disabled:text-white/40"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black transition-[scale,background-color,color] hover:bg-white/90 active:scale-[0.96] disabled:bg-white/15 disabled:text-white/40"
         >
           <svg
             viewBox="0 0 24 24"

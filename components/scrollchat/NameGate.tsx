@@ -39,7 +39,7 @@ export default function NameGate({ onSubmit }: { onSubmit: (name: string) => voi
         <button
           type="submit"
           disabled={name.trim().length === 0}
-          className="w-full rounded-full bg-white px-4 py-3 text-sm font-medium text-black transition-all hover:bg-white/90 disabled:bg-white/15 disabled:text-white/40"
+          className="w-full rounded-full bg-white px-4 py-3 text-sm font-medium text-black transition-[scale,background-color,color] hover:bg-white/90 active:scale-[0.96] disabled:bg-white/15 disabled:text-white/40"
         >
           Start chatting
         </button>
