@@ -25,8 +25,8 @@ function AskButton() {
 }
 
 /**
- * Root of the scroll-to-AI-chat experience. PageWarp coordinates a lightweight
- * page fade + glass-orb handoff while revealing the stationary ChatFooter.
+ * Root of the scroll-to-AI-chat experience. PageWarp gathers the live page into
+ * a deforming liquid-glass lens and lands that same page in ChatFooter's chip.
  */
 export default function ScrollChatStage({ children }: { children: ReactNode }) {
   return (
