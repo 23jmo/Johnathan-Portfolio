@@ -14,6 +14,7 @@ import BlogPreviewSection from "@/components/sections/BlogPreviewSection";
 import CTAFooter from "@/components/sections/CTAFooter";
 import BuildsView from "@/components/sections/BuildsView";
 import NotesView from "@/components/sections/NotesView";
+import CalendarSection from "@/components/sections/CalendarSection";
 
 interface ContentSwitcherProps {
   blogPosts: BlogPost[];
@@ -32,6 +33,7 @@ export default function ContentSwitcher({
         <ViewToggle activeView={activeView} onViewChange={setActiveView} />
       </FadeInOnScroll>
       <div className={activeView === "me" ? "space-y-8" : "hidden"}>
+        <CalendarSection />
         <ExperienceSection />
         <ProjectsSection />
         <EducationSection />
