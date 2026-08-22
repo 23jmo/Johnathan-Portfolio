@@ -2,7 +2,7 @@
 
 import { type ReactNode } from "react";
 import ScrollChatProvider, { useScrollChat } from "./ScrollChatProvider";
-import OverscrollController from "./OverscrollController";
+import ScrollRunway from "./ScrollRunway";
 import PageWarp from "./PageWarp";
 import ScreenGlow from "./ScreenGlow";
 
@@ -27,8 +27,8 @@ function AskButton() {
 /**
  * Root of the scroll-to-AI-chat experience. Unlike a modal overlay, this WRAPS
  * the page content (`PageWarp`) so the live page can warp into a circle as the
- * visitor pulls past the bottom, revealing the stationary `ChatFooter` that
- * lives behind it. `ScreenGlow` frames the viewport in AI mode. Mounted once in
+ * visitor scrolls through the runway past the footer, revealing the stationary
+ * `ChatFooter` that lives behind it. `ScreenGlow` frames the viewport in AI mode. Mounted once in
  * app/layout.tsx around {children}.
  */
 export default function ScrollChatStage({ children }: { children: ReactNode }) {
@@ -38,7 +38,7 @@ export default function ScrollChatStage({ children }: { children: ReactNode }) {
           backdrop that lives behind the page) inside its wrapper. */}
       <PageWarp>{children}</PageWarp>
       <ScreenGlow />
-      <OverscrollController />
+      <ScrollRunway />
       <AskButton />
     </ScrollChatProvider>
   );

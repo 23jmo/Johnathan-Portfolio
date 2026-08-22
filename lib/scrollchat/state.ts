@@ -3,71 +3,74 @@ import type { PageContext } from "@/types";
 /** Phases of the scroll-to-chat experience. */
 export type ScrollChatPhase = "idle" | "warping" | "chat" | "reversing";
 
-/** Wheel/touch budget (in px) required to fully arm the gesture. */
-export const GESTURE_THRESHOLD = 1000;
+/**
+ * Height of the SCROLL RUNWAY — the strip of extra scrollable document appended
+ * after the page content — as a multiple of the viewport height.
+ *
+ * The runway is the whole mechanism. The page is pinned (sticky) for its entire
+ * length, so scrolling through it moves the scrollbar without moving the page,
+ * and that travel is what closes the porthole. There is no gesture to detect,
+ * no budget to accumulate and no momentum to classify: the browser scrolls, we
+ * read where it got to.
+ *
+ * This single number sets the whole feel. Longer means the glass takes more
+ * deliberate scrolling to close and is harder to trip by accident; shorter
+ * means it snaps shut on one flick. A little over one screen is enough that no
+ * ordinary "scroll to the footer" flick reaches the end, while still reading as
+ * one continuous motion.
+ */
+export const RUNWAY_VIEWPORTS = 1.15;
 
 /**
- * A pull is DELIBERATE (full strength) only if it begins after this much wheel
- * silence. Trackpad momentum (the "let go" inertia tail of the scroll that
- * brought you to the bottom) streams events continuously at ~16ms intervals, so
- * a pull that starts inside a live stream is classified as momentum and fed at
- * a reduced rate (see MOMENTUM_*). Touch is always deliberate: touchmove only
- * fires with a finger down, and inertia scrolling emits none.
+ * Progress at which the runway counts as fully travelled and the chat commits.
+ *
+ * Deliberately a hair under 1. The last pixel of a scroll range is not reliably
+ * reachable — fractional device pixel ratios, sub-pixel scroll offsets and
+ * browsers that settle one unit short of `scrollHeight - innerHeight` all leave
+ * a sliver — so a commit gated on an exact 1.0 can simply never fire.
  */
-export const WHEEL_STREAM_GAP = 150;
+export const COMMIT_PROGRESS = 0.995;
 
 /**
- * A pull is DELIBERATE only if the page has also settled at the bottom this
- * long. Complements WHEEL_STREAM_GAP: the gap classifies a steady tail, but a
- * single timing hiccup >150ms mid-tail would misread one event as deliberate.
- * Dwell is immune to hiccups — the scroll that CARRIED you to the bottom can't
- * masquerade as a deliberate pull, because arrival resets the clock.
+ * Fraction of the runway at which the chat behind the page has finished
+ * dissolving in. Read by `ChatFooter`, which saturates its reveal here so the
+ * chat is already fully legible well before the porthole finishes closing.
  */
-export const BOTTOM_DWELL_MS = 250;
-
-/**
- * Momentum (an inertia tail arriving at the bottom) is no longer blocked — it
- * still nudges the warp, just gently. Its wheel deltas feed the gesture budget
- * at this fraction of a deliberate pull's, so leftover scroll gives a small
- * elastic response instead of nothing.
- */
-export const MOMENTUM_ATTENUATION = 0.2;
-
-/**
- * Hard ceiling on how far momentum alone can drive progress (0..1). Kept safely
- * below COMMIT_RATIO so an inertia tail can bulge the page a little but can
- * never form the sphere or commit — only a deliberate pull crosses the line.
- */
-export const MOMENTUM_PROGRESS_CAP = 0.4;
-
-/** Fraction of the threshold at which releasing commits into the chat. */
 export const COMMIT_RATIO = 0.55;
 
 /**
- * Distance (px) from the document bottom at which the gesture ARMS. Arming is
- * NOT a gesture threshold — firing still requires `atBottom()` (gap <= 2px) and
- * the same dwell/commit rules as before. Arming only decides WHEN the feature is
- * allowed to be expensive:
+ * Distance (px) BEFORE the runway begins at which the warp ARMS.
  *
- *  - the non-passive `wheel`/`touchmove` listeners attach only inside this
- *    window, so the rest of the site keeps Chrome's passive-scroll fast path;
- *  - the warp's glass filter and the screen glow pre-promote their GPU layers
- *    here, so the compositing cost is paid BEFORE the gesture instead of on its
- *    first frame.
- *
- * Sized as a short lead-in rather than a full viewport: long enough that the
- * wheel handler has already seen several events (and `lastWheelAt` is warm)
- * before the bottom is reached, short enough that the pre-promoted layers only
- * exist while the visitor is effectively standing at the footer.
+ * Arming is not a threshold — nothing about the warp changes when it fires. It
+ * only decides WHEN the feature is allowed to be expensive: the glass filter
+ * and the screen glow pre-promote their GPU layers here, and the AudioContext
+ * is built here, so those costs are paid before the first warped frame instead
+ * of on it. Sized as a short lead-in, so the promoted layers only exist while
+ * the visitor is effectively standing at the footer.
  */
-export const GESTURE_ARM_GAP = 240;
-
-/** Cooldown after closing before the overscroll gesture can re-arm, in ms. */
-export const REARM_COOLDOWN = 600;
+export const ARM_GAP = 240;
 
 /**
- * Spring used everywhere progress animates on its own (release snap-back,
- * commit, reverse). Snappy with a touch of overshoot — the "slight bounce".
+ * How far ABOVE the runway the page is parked when the chat closes.
+ *
+ * Closing leaves the document scrolled to its very end, which is also
+ * progress = 1 — so without this the visitor would be returned to the page
+ * already inside a fully-closed porthole and one scroll event from re-entering
+ * the chat they just left. Stepping back up past the runway start puts them at
+ * the footer, flat page, with the runway ahead of them again.
+ */
+export const CLOSE_SCROLL_BACKOFF = 120;
+
+/**
+ * Progress steps at which the dial tick sounds. The runway is a dial, so the
+ * ticks are quantized by position rather than by input events — scroll fast or
+ * slow and the same twelve detents pass under you.
+ */
+export const DIAL_TICK_STEPS = 12;
+
+/**
+ * Spring used where progress animates on its own rather than tracking the
+ * scrollbar (the commit's final push to 1, and the reverse). Snappy with a touch of overshoot — the "slight bounce".
  * The warp transforms clamp progress to [0,1] (useTransform clamps by default),
  * so the overshoot never over-warps.
  */
@@ -137,13 +140,6 @@ export const CHIP_ARRIVAL_SPRING = {
  * values to 0 and flips idle, which also triggers the style-clear failsafe.
  */
 export const REVERSING_WATCHDOG_MS = 1500;
-
-/**
- * The one-shot "armed" accent fires when the pull crosses COMMIT_RATIO upward
- * and re-arms only after dropping back below this — hysteresis so wobbling
- * around the threshold doesn't chatter the haptic/audio cue.
- */
-export const ARM_ACCENT_RESET_RATIO = 0.5;
 
 /**
  * ScreenGlow's "armed" brightness ramp over `progress`: steps up just past the

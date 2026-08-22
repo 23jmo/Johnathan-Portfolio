@@ -11,6 +11,7 @@ import { usePathname } from "next/navigation";
 import { useScrollChat } from "./ScrollChatProvider";
 import ChatFooter from "./ChatFooter";
 import { CHIP_DIAMETER, CHIP_CENTER_FROM_BOTTOM } from "@/lib/scrollchat/chip";
+import { RUNWAY_VIEWPORTS } from "@/lib/scrollchat/state";
 import glassMapManifest from "@/lib/scrollchat/glassMapManifest.json";
 
 /**
@@ -383,13 +384,16 @@ export default function PageWarp({ children }: { children: ReactNode }) {
   // reference radius the filter is pinned to, and the filter region that radius
   // implies. None of it depends on the pull, so it only re-runs on resize.
   const recompute = () => {
-    const el = wrapperRef.current;
+    // Measured on the CLIP layer, not the wrapper. The wrapper's height now
+    // includes the runway spacer, and centring the porthole on THAT would park
+    // it a screen and a half below the content it is supposed to be warping.
+    const el = clipRef.current;
     if (!el) return;
     const pageWidth = el.clientWidth;
     const pageHeight = el.scrollHeight;
     const viewportHeight = window.innerHeight;
-    // The gesture only happens at the very bottom of the page, so the porthole
-    // is centred on the last viewport-worth of it.
+    // The warp only happens once the page is pinned at its bottom, so the
+    // porthole is centred on the last viewport-worth of it.
     const portholeHeight = Math.min(viewportHeight, pageHeight);
     const centerX = pageWidth / 2;
     const centerY = Math.max(0, pageHeight - portholeHeight) + portholeHeight / 2;
@@ -404,6 +408,18 @@ export default function PageWarp({ children }: { children: ReactNode }) {
     const filterY = Math.max(centerY - referenceRadius, -blurMargin);
     const filterRight = Math.min(centerX + referenceRadius, pageWidth + blurMargin);
     const filterBottom = Math.min(centerY + referenceRadius, pageHeight + blurMargin);
+    // THE PIN OFFSET. `.scrollchat-warp-clip` is `position: sticky`; this is the
+    // number that makes it hold still with its BOTTOM edge on the bottom of the
+    // viewport, which is where the warp needs the page frozen for the whole
+    // runway. Written here because this is already the one place that knows how
+    // tall the page is, and it only changes when that height does.
+    //
+    // `Math.min(0, ...)` is a belt-and-braces guard on the min-height in CSS: a
+    // positive top offset would push the page DOWN the screen rather than
+    // holding it, and `100svh` and `innerHeight` can disagree by a few pixels on
+    // mobile at exactly the wrong moment.
+    el.style.top = `${Math.min(0, viewportHeight - pageHeight)}px`;
+
     const next: WarpGeometry = {
       centerX,
       centerY,
@@ -418,13 +434,23 @@ export default function PageWarp({ children }: { children: ReactNode }) {
     setGeometry(next);
   };
 
-  // Keep the warp geometry sized to the current page.
+  // Keep the warp geometry — and the sticky pin offset it writes — sized to the
+  // current page. A ResizeObserver as well as `resize`, because the page's own
+  // height moves for reasons the window never reports: fonts landing, images
+  // decoding, a widget mounting late. A stale pin offset is not cosmetic — it
+  // is the difference between the page holding still through the runway and the
+  // page sliding a few dozen pixels while the glass closes over it.
   useEffect(() => {
     if (reducedMotion) return;
     recompute();
     const onResize = () => recompute();
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const contentObserver = new ResizeObserver(onResize);
+    if (contentRef.current) contentObserver.observe(contentRef.current);
+    return () => {
+      contentObserver.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
   }, [reducedMotion, pathname]);
 
   // Decode the two lens PNGs NOW. `<feImage href>` would otherwise fetch and
@@ -489,10 +515,13 @@ export default function PageWarp({ children }: { children: ReactNode }) {
         ? geo.referenceRadius
         : (Math.hypot(vw, vh) / 2) * PORTHOLE_MAX_RADIUS_FACTOR;
       // The porthole centre in VIEWPORT coordinates, for the fixed-position
-      // sheen. It is vh/2 in practice — the pull only happens at the bottom of a
-      // page that is then scroll-locked — but deriving it rather than assuming
-      // it keeps the sheen glued to the sphere if the two ever disagree.
-      centerViewportY = cyDoc - window.scrollY;
+      // sheen. Read off the clip layer's real rect rather than derived from
+      // `scrollY`: the clip is `position: sticky`, so once the runway pins it
+      // the two stop agreeing — scrollY keeps climbing for another viewport and
+      // a half while the layer does not move at all. The rect is the truth, and
+      // because the pin holds it still it stays true for the whole warp.
+      const clipRect = clipRef.current?.getBoundingClientRect();
+      centerViewportY = clipRect ? clipRect.top + cyDoc : cyDoc - window.scrollY;
       hasDef = !!document.getElementById("scrollchat-fisheye");
       appliedRimRung = null;
       rimWrites = 0;
@@ -527,7 +556,11 @@ export default function PageWarp({ children }: { children: ReactNode }) {
       const k = clipRef.current;
       if (k) {
         k.style.background = "var(--background)";
-        k.style.position = "relative";
+        // NOTE: `position` is deliberately NOT written here. The clip layer is
+        // `position: sticky` from CSS, and that pin is what holds the page
+        // still while the runway scrolls underneath it — overwriting it with
+        // `relative` (as this did while the warp was gesture-driven) would let
+        // the page slide away mid-warp.
         k.style.zIndex = "9996";
         k.style.pointerEvents = "none";
         k.style.willChange = "transform";
@@ -615,7 +648,6 @@ export default function PageWarp({ children }: { children: ReactNode }) {
         k.style.removeProperty("mask-size");
         k.style.removeProperty("mask-position");
         k.style.opacity = "";
-        k.style.position = "";
         k.style.zIndex = "";
         k.style.pointerEvents = "";
         k.style.transform = "";
@@ -1070,11 +1102,36 @@ export default function PageWarp({ children }: { children: ReactNode }) {
         <ChatFooter />
         {/* Outer = clip porthole + fly transform + warp scale; inner = the glass
             lens filter, evaluated once at r0 and scaled by the outer transform. */}
-        <div ref={clipRef} data-warp-clip>
+        <div ref={clipRef} data-warp-clip className="scrollchat-warp-clip">
           <div ref={contentRef} data-warp-content>
             {children}
           </div>
         </div>
+        {/* THE RUNWAY. A strip of empty, scrollable document after the page —
+            no content, no paint, no listeners — whose only job is to give the
+            scrollbar somewhere further to go once the page has run out.
+            `.scrollchat-warp-clip` above is `position: sticky; bottom: 0`, so
+            the page stops moving the moment its bottom edge reaches the
+            viewport bottom and stays put for this element's whole height. That
+            travel is what `ScrollRunway` reads to drive the warp.
+
+            Which means the animation is native scroll, start to finish: the
+            compositor moves the scrollbar and holds the pin, and the main
+            thread only has to answer "how far in are we". Nothing is
+            intercepted, so there is no gesture to start (no freeze) and no
+            inertia to disentangle from intent (no momentum bugs). */}
+        <div
+          data-warp-runway
+          aria-hidden
+          style={{
+            // `svh`, not `vh`: on mobile the viewport unit changes as the URL
+            // bar hides, and a runway that resized mid-scroll would move its own
+            // start line out from under the visitor. The small-viewport unit is
+            // fixed for the life of the page.
+            height: `${RUNWAY_VIEWPORTS * 100}svh`,
+            pointerEvents: "none",
+          }}
+        />
         {/* Glass BODY overlay — sits ABOVE the page-sphere (z 9997 > clip 9996).
             Fixed to the viewport (the wrapper has no transformed ancestor, same
             as ChatFooter). Its BOX is a constant 2×SHEEN_BASE_RADIUS parked on

@@ -144,6 +144,36 @@ body.scrollchat-locked {
   overflow: hidden;
 }
 
+/* THE PIN. The page's own layer inside the warp, held still by nothing but
+   `position: sticky` while the runway spacer after it supplies another
+   viewport-and-a-bit of scroll.
+
+   Sticky rather than a JS-driven transform on purpose. Blink resolves sticky
+   offsets on the COMPOSITOR, so the page stays welded to the viewport through
+   a fling that the main thread never even sees. The same pin written as
+   `transform: translateY(scrollY - pinStart)` from a scroll handler is a frame
+   behind by construction, and a whole page shivering by a frame's worth of
+   scroll is exactly the jitter this rewrite exists to remove.
+
+   The offset itself is NOT here. What is wanted is "hold still once your BOTTOM
+   edge reaches the bottom of the viewport", and `bottom: 0` does not express
+   that — a bottom offset shifts a sticky box UP, to reveal it early, and
+   releases it when it reaches its natural place. The shift that HOLDS a box is
+   `top`, and pinning a box taller than the viewport by its bottom edge means
+   `top: viewportHeight - contentHeight`, a negative number that no percentage
+   can stand in for (percentages in `top` resolve against the containing block,
+   not the box). PageWarp's recompute() writes it, because PageWarp is already
+   the thing that measures the page.
+
+   `min-height` keeps that number from going positive: with content shorter than
+   the viewport the offset would flip sign and SHOVE the page down the screen on
+   load instead of holding it still. */
+.scrollchat-warp-clip {
+  position: sticky;
+  min-height: 100svh;
+}
+
+
 /* Hide the scrollbar visually while KEEPING the element scrollable — wheel,
    drag, and programmatic scrollTo all still work. Used by the chat message
    list, which scrolls itself to pin each question to the top. NOT

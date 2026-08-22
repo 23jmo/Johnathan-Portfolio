@@ -54,10 +54,10 @@ interface ScrollChatContextValue {
    */
   glowPulse: MotionValue<number>;
   /**
-   * 0 = cold, 1 = armed. Raised by `OverscrollController` while the visitor is
-   * within `GESTURE_ARM_GAP` of the footer (and held up for the whole gesture +
-   * chat session), so the warp and the screen glow can pre-promote their GPU
-   * layers BEFORE the pull rather than allocating them on its first frame.
+   * 0 = cold, 1 = armed. Raised by `ScrollRunway` once the visitor is within
+   * `ARM_GAP` of the runway's start, so the warp and the screen glow can
+   * pre-promote their GPU layers BEFORE the first warped frame rather than
+   * allocating them on it.
    *
    * Deliberately a MotionValue, not React state: arming toggles every time the
    * visitor reaches or leaves the footer, and a state flip here would re-render

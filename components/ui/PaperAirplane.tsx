@@ -207,7 +207,11 @@ export default function PaperAirplane() {
   return (
     <canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-0"
+      /* z-1, not z-0: PageWarp's clip layer is `position: sticky`, which makes
+         it a stacking context and so drops the entire page into the positioned
+         paint bucket. At z-0 this canvas tied with it and lost on DOM order,
+         putting the trail behind the page text it is meant to fly over. */
+      className="fixed inset-0 pointer-events-none z-[1]"
     />
   );
 }
